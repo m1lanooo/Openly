@@ -302,16 +302,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             go({ view: "notebook", handle: mine.me.handle, folderId: "all", noteId: id }, { replace: true });
           }
         } else synced.current = null;
-        let pub: Public = { users: [], folders: [], notes: [] };
-        try {
-          pub = await loadPublic(base.follows);
-          const missing = base.bookmarks.filter((id) => !pub.notes.some((n) => n.id === id) && !base.notes.some((n) => n.id === id));
-          if (missing.length) {
-            const extra = await loadNotes(missing);
-            pub.notes.push(...extra.notes);
-          }
-        } catch {}
-        set(merge(base, pub));
+        set(base);
         // Signed in on the landing or sign-in page: go to my notebook.
         const r = routeFromUrl(window.location);
         if (userId && (r.view === "signin" || window.location.pathname === "/")) {
@@ -320,6 +311,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (window.location.pathname === "/" || r.view === "signin") window.history.replaceState(null, "", "/" + me.handle);
         }
         if (!userId && window.location.pathname === "/") setRoute({ view: "signin" });
+        setReady(true);
+        // Public content (Explore, Following) loads in the background.
+        try {
+          const pub = await loadPublic(base.follows);
+          const missing = base.bookmarks.filter((id) => !pub.notes.some((n) => n.id === id) && !base.notes.some((n) => n.id === id));
+          if (missing.length) pub.notes.push(...(await loadNotes(missing)).notes);
+          if (loadedFor.current === userId) set((cur) => merge(cur, pub));
+        } catch {}
       } catch (e) {
         toastRef.current(e instanceof Error ? e.message : "Something went wrong loading Openly.");
       } finally {
