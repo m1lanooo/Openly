@@ -4,6 +4,7 @@ import type { Note, User } from "@/lib/types";
 import { blocks, noteTitle } from "@/lib/utils";
 import { IX } from "./Icons";
 import { Avatar, Btn, copyText, Dialog, noteUrl, PUBLIC_HOST } from "./ui";
+import { VisibilityToggle } from "./Extras";
 
 /**
  * The link-preview card (Open Graph image, 1200×630) shown when a note is shared on X.
@@ -43,12 +44,26 @@ export function ShareDialog({ note, onClose }: { note: Note; onClose: () => void
   const author = s.users.find((u) => u.id === note.ownerId)!;
   const folder = s.folders.find((f) => f.id === note.folderId);
   const url = noteUrl(author.handle, note.id);
+  const live = s.notes.find((n) => n.id === note.id) ?? note;
+  if (live.visibility !== "public") {
+    return (
+      <Dialog title="Share note" onClose={onClose}>
+        <p className="text-[13.5px]">This note is private. Make it public to get a link anyone can open.</p>
+        <div className="mt-4 flex justify-center">
+          <VisibilityToggle note={live} size="lg" />
+        </div>
+      </Dialog>
+    );
+  }
   return (
     <Dialog title="Share note" onClose={onClose} wide>
       <div style={{ containerType: "inline-size" }}>
-        <ShareCard note={note} author={author} folderName={folder?.name} />
+        <ShareCard note={live} author={author} folderName={folder?.visibility === "public" ? folder.name : undefined} />
       </div>
-      <p className="mt-2 text-[12px] text-neutral-500">This is how the link looks when posted on X. The link keeps working if you rename the note.</p>
+      <div className="mt-2 flex items-start justify-between gap-3">
+        <p className="text-[12px] text-neutral-500">This is how the link looks when posted on X. The link keeps working if you rename the note.</p>
+        {note.ownerId === s.meId && <VisibilityToggle note={live} />}
+      </div>
       <div className="mt-4 flex items-center gap-2">
         <input readOnly value={url} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 rounded-md border border-black/15 bg-white px-2.5 py-1.5 text-[13px] text-neutral-600 outline-none dark:border-white/15 dark:bg-black/30 dark:text-neutral-300" />
         <Btn

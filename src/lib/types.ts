@@ -58,6 +58,8 @@ export interface AppState {
   /** Set after the user has confirmed going public once. */
   confirmedPublic?: boolean;
   /** Weekly email digest of followed notebooks (setting stored; sending not built yet). */
+  /** When the user last opened Following (for the quiet "new" dot). */
+  seenFollowingAt?: number;
   digest?: { on: boolean; day: string; email: string };
 }
 

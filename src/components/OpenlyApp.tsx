@@ -6,8 +6,8 @@ import { canView, cx, isNotePublic } from "@/lib/utils";
 import { NoteEditor } from "./Editor";
 import { ICompass, ICompose, IGlobe, INotes, IPeople, ISidebar, IX } from "./Icons";
 import { NoteList } from "./NoteList";
-import { Sidebar, Wordmark } from "./Sidebar";
-import { ExploreView, FollowingView, ProfileHeader } from "./Social";
+import { NewDot, Sidebar, Wordmark } from "./Sidebar";
+import { ExploreView, FollowingView, ProfileHeader, SidebarActivity, useHasNewInFollowing } from "./Social";
 import { Btn, Dialog, PUBLIC_HOST, Toasts } from "./ui";
 import { authProviders, DEV_LOGIN, supabase } from "@/lib/supabase";
 import { DigestSettings } from "./Extras";
@@ -152,18 +152,20 @@ function NotebookView({ desktop, pane, setPane }: { desktop: boolean; pane: Pane
   }, [desktop, pane, route, s.notes, setPane]);
   if (route.view !== "notebook") return null;
   const viewer = me?.id ?? null;
+  const routeFolder = route.folderId !== "all" ? s.folders.find((f) => f.id === route.folderId) : null;
+  // Visitors never see a private folder; a public note inside one is listed under All Notes.
+  // (a missing or deleted folder also falls back to All Notes)
+  const folderId: string = !routeFolder || (routeFolder.ownerId !== viewer && routeFolder.visibility !== "public") ? "all" : route.folderId;
   const notes = useMemo(
     () =>
       owner
-        ? s.notes.filter((n) => n.ownerId === owner.id && (route.folderId === "all" || n.folderId === route.folderId) && canView(s, n, viewer))
+        ? s.notes.filter((n) => n.ownerId === owner.id && (folderId === "all" || n.folderId === folderId) && canView(s, n, viewer))
         : [],
-    [s, owner, route.folderId, viewer]
+    [s, owner, folderId, viewer]
   );
   if (!owner) return lookup === "missing" ? <Missing text="This notebook doesn't exist." /> : <Missing text="" />;
   const mine = owner.id === viewer;
-  const folder = route.folderId !== "all" ? s.folders.find((f) => f.id === route.folderId) : null;
-  if (route.folderId !== "all" && (!folder || (!mine && folder.visibility !== "public")))
-    return <Missing text="This folder is private or no longer exists." />;
+  const folder = folderId !== "all" ? routeFolder : null;
   if (!mine && viewer && s.blocked.includes(owner.id)) {
     // still show the header so the block can be undone
   }
@@ -187,7 +189,7 @@ function NotebookView({ desktop, pane, setPane }: { desktop: boolean; pane: Pane
 
   const title = folder ? folder.name : mine ? "All Notes" : `${owner.name.split(" ")[0]}'s notes`;
   const header = !mine ? (
-    <ProfileHeader user={owner} folderId={route.folderId} />
+    <ProfileHeader user={owner} folderId={folderId} />
   ) : folder?.visibility === "public" ? (
     <div className="mx-5 mb-1 flex items-center gap-1.5 text-[11.5px] text-neutral-400">
       <IGlobe size={12} /> Public folder · visible on openly.so/{owner.handle}
@@ -200,7 +202,7 @@ function NotebookView({ desktop, pane, setPane }: { desktop: boolean; pane: Pane
     <>
       {showList && (
         <NoteList
-          key={route.folderId}
+          key={folderId}
           title={title}
           notes={notes}
           selectedId={selected?.id ?? null}
@@ -209,9 +211,10 @@ function NotebookView({ desktop, pane, setPane }: { desktop: boolean; pane: Pane
             setPane("note");
           }}
           onCompose={mine ? compose : undefined}
-          showFolder={route.folderId === "all" && mine}
+          showFolder={folderId === "all" && mine}
           editable={mine}
           header={header}
+          footer={mine && !desktop ? <div className="px-2.5 pb-4"><SidebarActivity onOpen={() => setPane("note")} /></div> : null}
           empty={mine ? <EmptyMine onCompose={compose} /> : "No public notes here yet."}
           onBack={() => setPane("side")}
         />
@@ -274,6 +277,7 @@ function Missing({ text, onBack }: { text: string; onBack?: () => void }) {
 
 function MobileTabs({ pane, setPane }: { pane: Pane; setPane: (p: Pane) => void }) {
   const { route, go, me } = useStore();
+  const hasNew = useHasNewInFollowing();
   const tab = (active: boolean, label: string, icon: React.ReactNode, onClick: () => void) => (
     <button onClick={onClick} className={cx("flex flex-1 flex-col items-center gap-0.5 pt-1.5 text-[10.5px]", active ? "text-accent" : "text-neutral-400")}>
       {icon}
@@ -288,7 +292,7 @@ function MobileTabs({ pane, setPane }: { pane: Pane; setPane: (p: Pane) => void 
         go({ view: "notebook", handle: me.handle, folderId: "all", noteId: null });
         setPane("list");
       })}
-      {tab(route.view === "following", "Following", <IPeople size={22} />, () => (go({ view: "following" }), setPane("list")))}
+      {tab(route.view === "following", "Following", <span className="relative"><IPeople size={22} />{hasNew && route.view !== "following" && <span className="absolute -right-1 top-0"><NewDot /></span>}</span>, () => (go({ view: "following" }), setPane("list")))}
       {tab(route.view === "explore", "Explore", <ICompass size={22} />, () => (go({ view: "explore" }), setPane("list")))}
     </div>
   );

@@ -68,6 +68,9 @@ function useActions(set: React.Dispatch<React.SetStateAction<AppState>>, getMe: 
       setDigest(d: NonNullable<AppState["digest"]>) {
         set((s) => ({ ...s, digest: d }));
       },
+      markFollowingSeen() {
+        set((s) => ({ ...s, seenFollowingAt: Date.now() }));
+      },
       dismissHint() {
         set((s) => ({ ...s, onboarding: false }));
       },
@@ -286,6 +289,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...base, meId: userId, users: [mine.me], folders: mine.folders, notes: mine.notes, follows: mine.follows,
             bookmarks: mine.bookmarks, blocked: mine.blocked, reported: [], ...mine.settings,
           };
+          try {
+            base.seenFollowingAt = Number(localStorage.getItem(`openly-seen-${userId}`)) || Date.now();
+          } catch {}
           synced.current = snapshot(base);
           // Brand-new account: open straight into an empty first note.
           if (mine.settings.onboarding && mine.notes.length === 0 && mine.folders[0]) {
@@ -423,6 +429,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", hide);
     };
   }, [flush]);
+
+  // "Seen Following at" is per user, per browser.
+  useEffect(() => {
+    if (!s.meId || !s.seenFollowingAt) return;
+    try {
+      localStorage.setItem(`openly-seen-${s.meId}`, String(s.seenFollowingAt));
+    } catch {}
+  }, [s.meId, s.seenFollowingAt]);
 
   // Local display preferences stay in this browser.
   useEffect(() => {

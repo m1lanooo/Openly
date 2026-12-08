@@ -6,6 +6,7 @@ import { canView, cx } from "@/lib/utils";
 import { IImport, IBookmark, ICompass, IFolder, IGear, IGlobe, ILock, INotes, IPeople, IPlusCircle, ISidebar, ITrash } from "./Icons";
 import { Avatar, Btn, Dialog, useMenu, XBadge } from "./ui";
 import { ImportDialog } from "./Extras";
+import { SidebarActivity, useHasNewInFollowing } from "./Social";
 
 export function Wordmark({ className }: { className?: string }) {
   return <span className={cx("font-semibold tracking-[-0.02em]", className)}>openly</span>;
@@ -26,6 +27,7 @@ export function Sidebar({ onNavigate, onCollapse, onSettings }: Props) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [delFolder, setDelFolder] = useState<Folder | null>(null);
+  const hasNew = useHasNewInFollowing();
 
   const visiting =
     route.view === "notebook" && route.handle !== me?.handle ? s.users.find((u) => u.handle === route.handle) ?? null : null;
@@ -50,7 +52,7 @@ export function Sidebar({ onNavigate, onCollapse, onSettings }: Props) {
         icon: f.visibility === "public" ? <ILock size={14} /> : <IGlobe size={14} />,
         onClick: () =>
           f.visibility === "public"
-            ? (a.setFolderVisibility(f.id, "private", false), toast(`“${f.name}” is private. Its notes are hidden from everyone else.`))
+            ? (a.setFolderVisibility(f.id, "private", true), toast(`“${f.name}” and its notes are private now`))
             : setVisDialog(f),
       },
       { label: "Move Up", onClick: () => moveBy(f, -1) },
@@ -112,7 +114,7 @@ export function Sidebar({ onNavigate, onCollapse, onSettings }: Props) {
         )}
 
         <Row icon={<INotes size={16} />} label="My Notes" onClick={() => (me ? open(me.handle, "all") : go({ view: "signin" }))} />
-        <Row icon={<IPeople size={16} />} label="Following" active={route.view === "following"} onClick={() => (go({ view: "following" }), onNavigate())} />
+        <Row icon={<IPeople size={16} />} label="Following" active={route.view === "following"} trailing={hasNew && route.view !== "following" ? <NewDot /> : null} onClick={() => (go({ view: "following" }), onNavigate())} />
         <Row icon={<ICompass size={16} />} label="Explore" active={route.view === "explore"} onClick={() => (go({ view: "explore" }), onNavigate())} />
         <Row icon={<IBookmark size={16} />} label="Bookmarks" active={route.view === "bookmarks"} onClick={() => (go({ view: "bookmarks", noteId: null }), onNavigate())} />
 
@@ -170,6 +172,7 @@ export function Sidebar({ onNavigate, onCollapse, onSettings }: Props) {
                 </li>
               ))}
             </ul>
+            <SidebarActivity onOpen={onNavigate} />
           </>
         )}
       </div>
@@ -242,6 +245,10 @@ export function Sidebar({ onNavigate, onCollapse, onSettings }: Props) {
       </>
     );
   }
+}
+
+export function NewDot() {
+  return <span aria-label="New updates" title="New updates" className="block h-[7px] w-[7px] rounded-full bg-accent" />;
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {

@@ -102,9 +102,12 @@ export function dateSection(t: number, now = Date.now()) {
 /* handlers; the prototype applies the same rule to every read path.   */
 /* ------------------------------------------------------------------ */
 
-export function isNotePublic(s: AppState, n: Note) {
-  const f = s.folders.find((x) => x.id === n.folderId);
-  return n.visibility === "public" && !!f && f.visibility === "public";
+/**
+ * A note is public when its own switch says so. A folder's visibility sets the default for
+ * new notes, can switch all its notes at once, and decides whether the folder is listed publicly.
+ */
+export function isNotePublic(_s: AppState, n: Note) {
+  return n.visibility === "public";
 }
 
 /** Can `viewer` see this note? Owners see everything; everyone else only public notes. */
@@ -126,3 +129,4 @@ export function visibleNotes(s: AppState, viewerId: string | null) {
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }
+

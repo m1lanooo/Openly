@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
 import type { Note, User } from "@/lib/types";
 import { blocks, canView, cx, isNotePublic, MEANINGFUL_GAP, notePreview, noteTitle, relative } from "@/lib/utils";
@@ -125,7 +125,10 @@ export function useFeed(): Update[] {
 }
 
 export function FollowingView({ onOpen, onBack }: { onOpen: (n: Note) => void; onBack: () => void }) {
-  const { s, me, go } = useStore();
+  const { s, a, me, go } = useStore();
+  useEffect(() => {
+    if (me) return () => a.markFollowingSeen(); // everything shown counts as seen once you leave
+  }, [me, a]);
   const feed = useFeed();
   const [manage, setManage] = useState(false);
   return (
@@ -141,7 +144,12 @@ export function FollowingView({ onOpen, onBack }: { onOpen: (n: Note) => void; o
         </div>
         <div className="flex-1 overflow-y-auto px-2.5 pb-20">
           {!me && <Empty text="Sign in to follow people, folders and notes." action={<Btn primary onClick={() => go({ view: "signin" })}>Sign in with X</Btn>} />}
-          {me && feed.length === 0 && <Empty text="Nothing here yet. Follow a notebook, a folder or a single note, and changes show up here." action={<Btn onClick={() => go({ view: "explore" })}>Explore notebooks</Btn>} />}
+          {me && feed.length === 0 && (
+            <Empty
+              text="Follow a few notebooks. When they write something new or update a note, it shows up here."
+              action={<><SuggestedList /><Btn className="mt-2" onClick={() => go({ view: "explore" })}>Explore more notebooks</Btn></>}
+            />
+          )}
           {feed.map(({ note, kind, reasons }) => {
             const u = s.users.find((x) => x.id === note.ownerId)!;
             const f = s.folders.find((x) => x.id === note.folderId);
@@ -163,7 +171,7 @@ export function FollowingView({ onOpen, onBack }: { onOpen: (n: Note) => void; o
                   <div className="mt-0.5 truncate text-[14px] font-semibold">{noteTitle(note)}</div>
                   <div className="line-clamp-2 text-[13px] leading-snug text-neutral-500 dark:text-neutral-400">{notePreview(note)}</div>
                   <div className="mt-1 flex items-center gap-1 text-[11.5px] text-neutral-400">
-                    <IFolder size={12} /> {f?.name}
+                    {f?.visibility === "public" && <><IFolder size={12} /> {f.name}</>}
                     {reasons.includes("note") && <span>· You follow this note</span>}
                     {!reasons.includes("note") && reasons.includes("folder") && <span>· You follow this folder</span>}
                   </div>
@@ -279,7 +287,7 @@ export function ExploreView({ onBack }: { onBack: () => void }) {
   const matchNotes = terms.length
     ? publicNotes.filter((n) => {
         const f = s.folders.find((x) => x.id === n.folderId);
-        const t = (blocks(n.html).join(" ") + " " + (f?.name ?? "")).toLowerCase();
+        const t = (blocks(n.html).join(" ") + " " + (f?.visibility === "public" ? f.name : "")).toLowerCase();
         return terms.some((x) => t.includes(x));
       })
     : [];
@@ -408,7 +416,7 @@ function NoteRow({ n, onOpen }: { n: Note; onOpen: () => void }) {
       <div className="truncate text-[14px] font-semibold">{noteTitle(n)}</div>
       <div className="truncate text-[13px] text-neutral-500">{notePreview(n)}</div>
       <div className="mt-1 flex items-center gap-1.5 text-[12px] text-neutral-400">
-        <Avatar user={u} size={14} /> {u.name} · {f?.name} · {relative(n.updatedAt)}
+        <Avatar user={u} size={14} /> {u.name}{f?.visibility === "public" ? ` · ${f.name}` : ""} · {relative(n.updatedAt)}
       </div>
     </button>
   );
@@ -419,6 +427,105 @@ function Sec({ title, children }: { title: string; children: React.ReactNode }) 
     <div className="mt-9">
       <h2 className="mb-1 text-[13px] font-semibold text-neutral-500">{title}</h2>
       {children}
+    </div>
+  );
+}
+
+/* ---------------- Sidebar: what others are doing ---------------- */
+
+/** Notebooks worth following: recently active writers the user doesn't follow yet. */
+export function useSuggestions(limit = 4) {
+  const { s, me } = useStore();
+  return useMemo(() => {
+    const viewer = me?.id ?? null;
+    return s.users
+      .filter((u) => u.id !== viewer && !s.blocked.includes(u.id) && !(viewer && s.follows.users.includes(u.id)))
+      .map((u) => ({ u, last: Math.max(0, ...s.notes.filter((n) => n.ownerId === u.id && isNotePublic(s, n)).map((n) => n.meaningfulAt)) }))
+      .filter((x) => x.last > 0)
+      .sort((x, y) => y.last - x.last)
+      .slice(0, limit)
+      .map((x) => x.u);
+  }, [s, me, limit]);
+}
+
+export function useHasNewInFollowing() {
+  const { s } = useStore();
+  const feed = useFeed();
+  return feed.some((f) => f.note.meaningfulAt > (s.seenFollowingAt ?? 0));
+}
+
+export function SidebarActivity({ onOpen }: { onOpen: () => void }) {
+  const { s, a, me, go, toast } = useStore();
+  const feed = useFeed().slice(0, 5);
+  const suggestions = useSuggestions(feed.length ? 3 : 4);
+  if (!me) return null;
+  // Keep suggesting notebooks until the user follows a few people.
+  const suggest = s.follows.users.length < 3 && suggestions.length > 0;
+  const openNote = (n: Note) => {
+    const u = s.users.find((x) => x.id === n.ownerId)!;
+    go({ view: "notebook", handle: u.handle, folderId: n.folderId, noteId: n.id });
+    onOpen();
+  };
+  return (
+    <>
+      {feed.length > 0 && (
+        <div>
+          <div className="mb-1 mt-5 flex items-center px-2 text-[11px] font-semibold text-neutral-500">
+            Recently updated
+            <button onClick={() => (go({ view: "following" }), onOpen())} className="ml-auto font-medium text-accent hover:underline">See all</button>
+          </div>
+          {feed.map(({ note }) => {
+            const u = s.users.find((x) => x.id === note.ownerId)!;
+            return (
+              <button key={note.id} onClick={() => openNote(note)} className="flex w-full items-center gap-2 rounded-md px-2 py-[5px] text-left hover:bg-black/[0.04] max-md:py-2 dark:hover:bg-white/[0.05]">
+                <Avatar user={u} size={18} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12.5px] max-md:text-[15px]">{noteTitle(note)}</span>
+                  <span className="block truncate text-[11px] text-neutral-400">{u.name.split(" ")[0]} · {relative(note.meaningfulAt)}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {suggest && (
+        <div>
+          <div className="mb-1 mt-5 px-2 text-[11px] font-semibold text-neutral-500">{feed.length ? "More to follow" : "Notebooks to follow"}</div>
+          {suggestions.map((u) => (
+            <div key={u.id} className="flex items-center gap-2 rounded-md px-2 py-[5px] hover:bg-black/[0.04] max-md:py-2 dark:hover:bg-white/[0.05]">
+              <button onClick={() => (go({ view: "notebook", handle: u.handle, folderId: "all", noteId: null }), onOpen())} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                <Avatar user={u} size={18} />
+                <span className="truncate text-[12.5px] max-md:text-[15px]">{u.name}</span>
+              </button>
+              <button
+                onClick={() => (a.toggleFollow("users", u.id), toast(`Following ${u.name}`))}
+                className="shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-medium text-accent hover:bg-accent/10"
+              >
+                Follow
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function SuggestedList() {
+  const { a, go, toast, s, me } = useStore();
+  const suggestions = useSuggestions(5);
+  return (
+    <div className="mt-2 w-full max-w-[320px] text-left">
+      {suggestions.map((u) => (
+        <div key={u.id} className="flex items-center gap-3 border-b border-black/[0.06] py-2.5 dark:border-white/[0.06]">
+          <button onClick={() => go({ view: "notebook", handle: u.handle, folderId: "all", noteId: null })}><Avatar user={u} size={32} /></button>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13.5px] font-medium">{u.name}</div>
+            <div className="truncate text-[12px] text-neutral-500">{u.bio}</div>
+          </div>
+          <FollowBtn small on={!!me && s.follows.users.includes(u.id)} onClick={() => (a.toggleFollow("users", u.id), toast(`Following ${u.name}`))} />
+        </div>
+      ))}
     </div>
   );
 }
