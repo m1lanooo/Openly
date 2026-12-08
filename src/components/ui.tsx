@@ -2,11 +2,27 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@/lib/store";
 import type { User } from "@/lib/types";
-import { cx } from "@/lib/utils";
+import { cx, hueFor } from "@/lib/utils";
 import { IX } from "./Icons";
 
 export function Avatar({ user, size = 28, className }: { user: User; size?: number; className?: string }) {
-  // MOCK: production shows the X profile picture.
+  const [broken, setBroken] = useState(false);
+  if (user.avatarUrl && !broken) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={user.avatarUrl.replace("_normal.", "_200x200.")}
+        alt=""
+        width={size}
+        height={size}
+        onError={() => setBroken(true)}
+        referrerPolicy="no-referrer"
+        className={cx("inline-block shrink-0 rounded-full bg-neutral-200 object-cover dark:bg-neutral-700", className)}
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  const hue = hueFor(user.id);
   const initials = user.name
     .split(/\s+/)
     .map((p) => p[0])
@@ -20,7 +36,7 @@ export function Avatar({ user, size = 28, className }: { user: User; size?: numb
         width: size,
         height: size,
         fontSize: size * 0.38,
-        background: `linear-gradient(160deg, hsl(${user.hue} 55% 62%), hsl(${user.hue} 50% 46%))`,
+        background: `linear-gradient(160deg, hsl(${hue} 55% 62%), hsl(${hue} 50% 46%))`,
       }}
       aria-hidden
     >
@@ -37,8 +53,8 @@ export function XBadge({ user, withHandle = true }: { user: User; withHandle?: b
       type="button"
       onClick={(e) => {
         e.stopPropagation();
-        // MOCK: these accounts don't exist on X, so we don't link out.
-        toast(`Mock profile: would open x.com/${user.handle}`);
+        if (user.isDev || !user.xId) return toast("This is a temporary developer account, not linked to X.");
+        window.open(`https://x.com/${encodeURIComponent(user.handle)}`, "_blank", "noopener,noreferrer");
       }}
       title="Connected with X. This confirms the X account, not a real-world identity."
       className="inline-flex items-center gap-1 rounded text-[12px] text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100"
@@ -54,13 +70,13 @@ export function XBadge({ user, withHandle = true }: { user: User; withHandle?: b
 export function MockTag({ className }: { className?: string }) {
   return (
     <span
-      title="Prototype: mock data and mock sign-in. Nothing is sent anywhere."
+      title="Not live yet"
       className={cx(
         "rounded-[5px] border border-dashed border-amber-500/60 px-1.5 py-px text-[10.5px] font-medium text-amber-700 dark:text-amber-300",
         className
       )}
     >
-      Mock
+      Soon
     </span>
   );
 }
@@ -162,13 +178,15 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
   );
 }
 
-export function Btn({ primary, className, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
+export function Btn({ primary, danger, className, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; danger?: boolean }) {
   return (
     <button
       {...p}
       className={cx(
         "rounded-md px-3 py-[5px] text-[13px] font-medium shadow-sm transition-colors disabled:opacity-50",
-        primary
+        danger
+          ? "bg-red-600 text-white hover:opacity-90"
+          : primary
           ? "bg-accentstrong text-white hover:opacity-90"
           : "border border-black/10 bg-white hover:bg-neutral-50 dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/15",
         className
@@ -227,5 +245,7 @@ export async function copyText(text: string) {
   }
 }
 
-export const PUBLIC_HOST = "openly.so"; // domain not decided yet
+/** The site's own host (e.g. openly.so once the domain is connected). */
+export const PUBLIC_HOST =
+  typeof window !== "undefined" ? window.location.host : (process.env.NEXT_PUBLIC_SITE_URL || "openly").replace(/^https?:\/\//, "");
 export const noteUrl = (handle: string, noteId: string) => `${PUBLIC_HOST}/${handle}/${noteId}`;

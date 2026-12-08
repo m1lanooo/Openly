@@ -3,18 +3,18 @@ import { useEffect, useMemo, useState } from "react";
 import { StoreProvider, useStore } from "@/lib/store";
 import type { Note, Route, ThemePref } from "@/lib/types";
 import { canView, cx, isNotePublic } from "@/lib/utils";
-import { FIRST_NOTE_ID } from "@/lib/mock-data";
 import { NoteEditor } from "./Editor";
 import { ICompass, ICompose, IGlobe, INotes, IPeople, ISidebar, IX } from "./Icons";
 import { NoteList } from "./NoteList";
 import { Sidebar, Wordmark } from "./Sidebar";
 import { ExploreView, FollowingView, ProfileHeader } from "./Social";
-import { Btn, Dialog, MockTag, Toasts } from "./ui";
+import { Btn, Dialog, PUBLIC_HOST, Toasts } from "./ui";
+import { authProviders, DEV_LOGIN, supabase } from "@/lib/supabase";
 import { DigestSettings } from "./Extras";
 
-export default function OpenlyApp({ initialRoute }: { initialRoute?: Route }) {
+export default function OpenlyApp() {
   return (
-    <StoreProvider initialRoute={initialRoute}>
+    <StoreProvider>
       <Shell />
       <Toasts />
     </StoreProvider>
@@ -55,13 +55,13 @@ function useIsDesktop() {
 }
 
 function Shell() {
-  const { s, a, route, go, me } = useStore();
+  const { s, a, route, go, me, ready, firstNoteId } = useStore();
   useTheme(s.theme);
   const desktop = useIsDesktop();
   const [pane, setPane] = useState<Pane>("list");
   const [collapsed, setCollapsed] = useState(false);
   const [settings, setSettings] = useState(false);
-  const firstNote = route.view === "notebook" && route.noteId === FIRST_NOTE_ID;
+  const firstNote = !!firstNoteId && route.view === "notebook" && route.noteId === firstNoteId;
   useEffect(() => {
     if (firstNote) setPane("note"); // onboarding: open straight into the empty note on phones too
   }, [firstNote]);
@@ -90,7 +90,8 @@ function Shell() {
     setPane("note");
   };
 
-  if (route.view === "signin") return <SignIn />;
+  if (!ready) return <Loading />;
+  if (route.view === "signin") return me ? <Loading /> : <SignIn />;
 
   const sidebar = (
     <Sidebar
@@ -123,13 +124,33 @@ function Shell() {
 }
 
 function NotebookView({ desktop, pane, setPane }: { desktop: boolean; pane: Pane; setPane: (p: Pane) => void }) {
-  const { s, a, route, go, me } = useStore();
+  const { s, a, route, go, me, ensureNotebook } = useStore();
+  const handle = route.view === "notebook" ? route.handle : "";
+  const owner = s.users.find((u) => u.handle.toLowerCase() === handle.toLowerCase());
+  const [lookup, setLookup] = useState<"idle" | "loading" | "missing">("idle");
+  // Visiting a link to a notebook we haven't loaded yet.
+  useEffect(() => {
+    if (!handle || owner) return;
+    let live = true;
+    setLookup("loading");
+    ensureNotebook(handle).then((ok) => live && setLookup(ok ? "idle" : "missing"));
+    return () => {
+      live = false;
+    };
+  }, [handle, owner, ensureNotebook]);
+  // Fetch a visitor's full public notebook once (Explore only holds recent notes).
+  useEffect(() => {
+    if (owner && owner.id !== me?.id) ensureNotebook(owner.handle);
+  }, [owner, me, ensureNotebook]);
+  // Canonical capitalisation of the handle in the URL.
+  useEffect(() => {
+    if (owner && route.view === "notebook" && owner.handle !== route.handle) go({ ...route, handle: owner.handle }, { replace: true });
+  }, [owner, route, go]);
   // On phones, go back to the list when the open note is deleted.
   useEffect(() => {
     if (!desktop && pane === "note" && route.view === "notebook" && route.noteId && !s.notes.some((n) => n.id === route.noteId)) setPane("list");
   }, [desktop, pane, route, s.notes, setPane]);
   if (route.view !== "notebook") return null;
-  const owner = s.users.find((u) => u.handle === route.handle);
   const viewer = me?.id ?? null;
   const notes = useMemo(
     () =>
@@ -138,10 +159,11 @@ function NotebookView({ desktop, pane, setPane }: { desktop: boolean; pane: Pane
         : [],
     [s, owner, route.folderId, viewer]
   );
-  if (!owner) return <Missing text="This notebook doesn't exist." />;
+  if (!owner) return lookup === "missing" ? <Missing text="This notebook doesn't exist." /> : <Missing text="" />;
   const mine = owner.id === viewer;
   const folder = route.folderId !== "all" ? s.folders.find((f) => f.id === route.folderId) : null;
-  if (folder && !mine && folder.visibility !== "public") return <Missing text="This folder is private." />;
+  if (route.folderId !== "all" && (!folder || (!mine && folder.visibility !== "public")))
+    return <Missing text="This folder is private or no longer exists." />;
   if (!mine && viewer && s.blocked.includes(owner.id)) {
     // still show the header so the block can be undone
   }
@@ -272,13 +294,48 @@ function MobileTabs({ pane, setPane }: { pane: Pane; setPane: (p: Pane) => void 
   );
 }
 
+function Loading() {
+  return (
+    <div className="flex h-dvh items-center justify-center bg-white dark:bg-[#1e1e1e]">
+      <Wordmark className="animate-pulse text-[24px] opacity-60" />
+    </div>
+  );
+}
+
 function SignIn() {
-  const { a, go } = useStore();
-  const start = (fresh: boolean) => {
-    a.signIn(fresh);
-    // New people land straight in their notebook, inside an empty note, ready to type.
-    go({ view: "notebook", handle: "milan", folderId: "all", noteId: fresh ? FIRST_NOTE_ID : null });
+  const { go, toast } = useStore();
+  const [providers, setProviders] = useState<Record<string, boolean> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    authProviders().then(setProviders);
+    // Errors from the X round trip come back in the URL.
+    const q = new URLSearchParams(window.location.search + "&" + window.location.hash.slice(1));
+    const err = q.get("error_description");
+    if (err) toast(`Sign-in didn't complete: ${err}`);
+  }, [toast]);
+  const xReady = !!providers?.x;
+
+  const withX = async () => {
+    if (!xReady) return toast("Sign-in with X is being set up. It will be ready soon.");
+    setBusy(true);
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "x", options: { redirectTo: `${window.location.origin}/signin` } });
+    if (error) {
+      setBusy(false);
+      toast(error.message);
+    }
   };
+  const devSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setBusy(true);
+    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${window.location.origin}/signin` } });
+    setBusy(false);
+    if (error) toast(error.message);
+    else setSent(true);
+  };
+
   return (
     <div className="flex h-dvh items-center justify-center bg-[#f3f2f1] px-6 text-neutral-900 dark:bg-[#1a1a1a] dark:text-neutral-100">
       <div className="w-full max-w-[320px] text-center">
@@ -286,25 +343,54 @@ function SignIn() {
         <h1 className="mt-6 text-[22px] font-bold tracking-[-0.01em]">Think in public.</h1>
         <p className="mt-2 text-[14px] text-neutral-500">Your notes, thoughts and ideas. Open to the world.</p>
         <button
-          onClick={() => start(true)}
-          className="mt-8 flex w-full items-center justify-center gap-2 rounded-lg bg-black py-3 text-[15px] font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+          onClick={withX}
+          disabled={busy}
+          className="mt-8 flex w-full items-center justify-center gap-2 rounded-lg bg-black py-3 text-[15px] font-semibold text-white hover:bg-neutral-800 disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
         >
           <IX size={15} /> Continue with X
         </button>
         <button onClick={() => go({ view: "explore" })} className="mt-4 text-[13px] text-neutral-500 hover:underline">
           Explore notebooks first
         </button>
-        <div className="mt-12 flex flex-col items-center gap-1.5 text-[11.5px] text-neutral-400">
-          <span className="flex items-center gap-2"><MockTag /> Mock sign-in. No X account is contacted.</span>
-          <button onClick={() => start(false)} className="underline-offset-2 hover:underline">Open the sample notebook instead</button>
-        </div>
+        <p className="mt-10 text-[11.5px] leading-relaxed text-neutral-400">
+          Your notes are private until you make them public. We use your X account only for your name, handle and picture. We never post for you.
+        </p>
+        {DEV_LOGIN && (
+          <div className="mt-6 rounded-lg border border-dashed border-amber-500/60 p-3 text-left text-[12px] text-neutral-500">
+            <div className="mb-1.5 font-semibold text-amber-700 dark:text-amber-300">Developer sign-in (temporary)</div>
+            {sent ? (
+              <p>Check your inbox for a sign-in link. Open it in this browser.</p>
+            ) : (
+              <form onSubmit={devSignIn} className="flex gap-1.5">
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Team email"
+                  className="min-w-0 flex-1 rounded-md border border-black/15 bg-white px-2 py-1 dark:border-white/15 dark:bg-black/30"
+                />
+                <Btn primary disabled={busy}>Send link</Btn>
+              </form>
+            )}
+            <p className="mt-1.5 text-[11px]">Only until X sign-in is switched on. Works for project team emails only.</p>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const { s, a, me, go, toast } = useStore();
+  const { s, a, me, go, toast, signOut } = useStore();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const deleteAccount = async () => {
+    const { error } = await supabase.rpc("delete_my_account");
+    if (error) return toast("Couldn't delete your account. Please try again later.");
+    await signOut();
+    onClose();
+    toast("Your account and notes are deleted.");
+  };
   return (
     <Dialog title="Settings" onClose={onClose} wide>
       <div className="mb-1 text-[12px] font-semibold text-neutral-500">Appearance</div>
@@ -318,19 +404,29 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       {me && (
         <>
           <div className="mb-1 text-[12px] font-semibold text-neutral-500">Account</div>
-          <p className="mb-1">Signed in as {me.name} (@{me.handle}) <MockTag /></p>
-          <p className="mb-4 text-neutral-500">Public notebook: openly.so/{me.handle}</p>
+          <p className="mb-1">
+            Signed in as {me.name} (@{me.handle}){" "}
+            {me.isDev && <span className="rounded border border-dashed border-amber-500/60 px-1 text-[10.5px] text-amber-700 dark:text-amber-300">Dev account</span>}
+          </p>
+          <p className="mb-4 text-neutral-500">Public notebook: {PUBLIC_HOST}/{me.handle}</p>
         </>
       )}
       {me && <DigestSettings />}
-      <div className="mb-1 text-[12px] font-semibold text-neutral-500">Prototype</div>
-      <p className="mb-3 text-neutral-500">
-        People, notes and sign-in are mock. Changes are saved in this browser only. Production will use X OAuth and a real database with access rules on the server.
-      </p>
-      <div className="flex flex-wrap justify-end gap-2">
-        <Btn onClick={() => (a.reset(), go({ view: "signin" }), onClose())}>Start over</Btn>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {me && !confirmDelete && (
+          <button onClick={() => setConfirmDelete(true)} className="mr-auto text-[12px] text-red-600 hover:underline dark:text-red-400">
+            Delete account…
+          </button>
+        )}
+        {me && confirmDelete && (
+          <span className="mr-auto flex items-center gap-2 text-[12px]">
+            Delete your account and all notes for good?
+            <Btn danger onClick={deleteAccount}>Delete</Btn>
+            <Btn onClick={() => setConfirmDelete(false)}>Cancel</Btn>
+          </span>
+        )}
         {me ? (
-          <Btn onClick={() => (a.signOut(), go({ view: "signin" }), onClose())}>Sign out</Btn>
+          <Btn onClick={() => (signOut(), onClose())}>Sign out</Btn>
         ) : (
           <Btn primary onClick={() => (go({ view: "signin" }), onClose())}>Sign in</Btn>
         )}

@@ -5,8 +5,9 @@ export interface User {
   handle: string; // X username, also the public notebook slug: openly.so/<handle>
   name: string;
   bio: string;
-  hue: number; // avatar colour (mock: real users get their X profile picture)
-  xId: string; // X account identifier
+  avatarUrl?: string | null; // X profile picture
+  xId?: string | null; // X account identifier (null for dev-fallback accounts)
+  isDev?: boolean; // signed in with the temporary dev fallback, not X
   joinedAt: number;
   location?: string;
 }
@@ -42,7 +43,7 @@ export interface Follows {
 export type ThemePref = "system" | "light" | "dark";
 
 export interface AppState {
-  meId: string | null; // MOCK auth: null = signed-out visitor
+  meId: string | null; // null = signed-out visitor
   users: User[];
   folders: Folder[];
   notes: Note[];
@@ -56,7 +57,7 @@ export interface AppState {
   onboarding?: boolean;
   /** Set after the user has confirmed going public once. */
   confirmedPublic?: boolean;
-  /** MOCK: weekly email digest of followed notebooks. */
+  /** Weekly email digest of followed notebooks (setting stored; sending not built yet). */
   digest?: { on: boolean; day: string; email: string };
 }
 

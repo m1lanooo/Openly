@@ -14,6 +14,7 @@ import {
 } from "./Icons";
 import { Avatar, Dialog, Btn, FollowBtn, useMenu, XBadge } from "./ui";
 import { ShareDialog } from "./Share";
+import { listVersions, restoreVersion, uploadImage, type Version } from "@/lib/db";
 import { usePublicConfirm } from "./Extras";
 
 const extensions = [
@@ -23,7 +24,7 @@ const extensions = [
   }),
   TaskList,
   TaskItem.configure({ nested: true }),
-  Image.configure({ allowBase64: true }),
+  Image.configure({ allowBase64: false }),
   Placeholder.configure({
     placeholder: ({ editor }) => (editor.isEmpty ? "Start typing. The first line becomes the title." : ""),
   }),
@@ -54,7 +55,7 @@ function BackBtn({ onClick, label = "Notes" }: { onClick: () => void; label?: st
 }
 
 function EditorInner({ note, editable, onBack, publicNow }: { note: Note; editable: boolean; onBack?: () => void; publicNow: boolean }) {
-  const { s, a, toast, go, me } = useStore();
+  const { s, a, toast, go, me, sync } = useStore();
   const [saved, setSaved] = useState<"saved" | "saving">("saved");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const editor = useEditor({
@@ -102,8 +103,16 @@ function EditorInner({ note, editable, onBack, publicNow }: { note: Note; editab
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[760px] px-6 pb-24 pt-4 md:px-12">
           <div className="mb-4 flex items-center justify-center gap-2 text-center text-[12px] text-neutral-400">
-            <span>{longDate(live.updatedAt)}</span>
-            {editable && <span className="transition-opacity">{saved === "saving" ? "· Saving…" : "· Saved"}</span>}
+            {editable || live.updatedAt - live.createdAt < 60_000 ? (
+              <span>{longDate(live.updatedAt)}</span>
+            ) : (
+              <span title={`Created ${longDate(live.createdAt)}`}>Updated {longDate(live.updatedAt)}</span>
+            )}
+            {editable && (
+              <span className="transition-opacity">
+                {sync === "error" ? "· Not saved yet, retrying…" : saved === "saving" || sync === "saving" ? "· Saving…" : "· Saved"}
+              </span>
+            )}
           </div>
           {!editable && (
             <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-neutral-500">
@@ -201,6 +210,7 @@ function EditToolbar({ editor, note, publicNow, folderPublic }: { editor: TEdito
   const confirm = usePublicConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [history, setHistory] = useState(false);
   const st = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -258,11 +268,12 @@ function EditToolbar({ editor, note, publicNow, folderPublic }: { editor: TEdito
             const f = e.target.files?.[0];
             e.target.value = "";
             if (!f) return;
-            if (f.size > 3_000_000) return toast("Images up to 3 MB in the prototype");
-            const r = new FileReader();
-            // MOCK: stored inline. Production uploads to Supabase Storage.
-            r.onload = () => ch().setImage({ src: String(r.result), alt: f.name }).run();
-            r.readAsDataURL(f);
+            if (f.size > 5_000_000) return toast("Images can be up to 5 MB");
+            if (!me) return;
+            toast("Uploading image…");
+            uploadImage(me.id, f)
+              .then((src) => ch().setImage({ src, alt: f.name }).run())
+              .catch(() => toast("Couldn't upload that image. Please try again."));
           }}
         />
       </div>
@@ -311,6 +322,8 @@ function EditToolbar({ editor, note, publicNow, folderPublic }: { editor: TEdito
                 .sort((x, y) => x.order - y.order)
                 .map((f) => ({ label: `Move to ${f.name}`, onClick: () => (a.moveNote(note.id, f.id), toast(`Moved to “${f.name}”`)) })),
               "sep" as const,
+              { label: "Version History…", onClick: () => setHistory(true) },
+              "sep" as const,
               {
                 label: "Delete Note",
                 icon: <ITrash size={14} />,
@@ -329,8 +342,75 @@ function EditToolbar({ editor, note, publicNow, folderPublic }: { editor: TEdito
       {menu.node}
       {confirm.node}
       {linkOpen && <LinkDialog editor={editor} onClose={() => setLinkOpen(false)} />}
+      {history && <HistoryDialog editor={editor} note={note} onClose={() => setHistory(false)} />}
     </>
   );
+}
+
+/** Private version history: only the author can see or restore older versions. */
+function HistoryDialog({ editor, note, onClose }: { editor: TEditor; note: Note; onClose: () => void }) {
+  const { replaceNote, toast } = useStore();
+  const [versions, setVersions] = useState<Version[] | null>(null);
+  const [sel, setSel] = useState<Version | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    listVersions(note.id)
+      .then((v) => (setVersions(v), setSel(v[0] ?? null)))
+      .catch(() => (setVersions([]), toast("Couldn't load version history")));
+  }, [note.id, toast]);
+  const restore = async () => {
+    if (!sel) return;
+    setBusy(true);
+    try {
+      const n = await restoreVersion(sel.id);
+      editor.commands.setContent(n.html);
+      replaceNote(n);
+      toast(`Restored the version from ${longDate(sel.createdAt)}`);
+      onClose();
+    } catch {
+      toast("Couldn't restore that version. Please try again.");
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title="Version History" onClose={onClose} wide>
+      <p className="mb-3 text-[12px] text-neutral-500">Only you can see older versions. Visitors only see that the note was updated.</p>
+      {versions === null ? (
+        <p className="py-6 text-center text-neutral-400">Loading…</p>
+      ) : versions.length === 0 ? (
+        <p className="py-6 text-center text-neutral-400">No earlier versions yet. Openly keeps a version every 10 minutes while you edit.</p>
+      ) : (
+        <div className="flex h-[min(420px,60vh)] gap-3">
+          <ul className="w-[38%] shrink-0 overflow-y-auto rounded-md border border-black/10 dark:border-white/10">
+            {versions.map((v) => (
+              <li key={v.id}>
+                <button
+                  onClick={() => setSel(v)}
+                  className={cx("block w-full px-2.5 py-2 text-left text-[12.5px]", sel?.id === v.id ? "bg-accent/15" : "hover:bg-black/5 dark:hover:bg-white/5")}
+                >
+                  <div className="font-medium">{longDate(v.createdAt)}</div>
+                  <div className="truncate text-neutral-500">{noteTitle(v)}</div>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="openly-prose min-w-0 flex-1 overflow-y-auto rounded-md border border-black/10 p-3 text-[13px] dark:border-white/10">
+            {sel && <VersionPreview html={sel.html} />}
+          </div>
+        </div>
+      )}
+      <div className="mt-3 flex justify-end gap-2">
+        <Btn onClick={onClose}>Cancel</Btn>
+        <Btn primary disabled={!sel || busy} onClick={restore}>Restore This Version</Btn>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Read-only render of an old version, through the same editor schema (so it is sanitised the same way). */
+function VersionPreview({ html }: { html: string }) {
+  const ed = useEditor({ extensions, content: html, editable: false, immediatelyRender: false }, [html]);
+  return <EditorContent editor={ed} />;
 }
 
 function LinkDialog({ editor, onClose }: { editor: TEditor; onClose: () => void }) {

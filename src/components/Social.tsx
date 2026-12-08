@@ -88,7 +88,7 @@ export function ProfileHeader({ user, folderId }: { user: User; folderId: string
                 onClick={() => {
                   a.report(user.id);
                   setReport(false);
-                  toast("Thanks. Report recorded (mock, not sent).");
+                  toast("Thanks. We'll review this account.");
                 }}
               >
                 {r}

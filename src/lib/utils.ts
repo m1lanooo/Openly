@@ -1,6 +1,17 @@
 import type { AppState, Folder, Note } from "./types";
 
-export const uid = (p = "") => p + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+/** Ids are UUIDs so new items can be created instantly and saved in the background. */
+export const uid = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (Math.random() * 16) >> (+c / 4)).toString(16));
+
+/** Stable avatar colour for people without a profile picture. */
+export function hueFor(id: string) {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return h;
+}
 
 /** Group edits: a note only produces a new follower update if the last one is older than this. */
 export const MEANINGFUL_GAP = 30 * 60 * 1000;

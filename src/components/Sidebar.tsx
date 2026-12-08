@@ -4,7 +4,7 @@ import { useStore } from "@/lib/store";
 import type { Folder, User } from "@/lib/types";
 import { canView, cx } from "@/lib/utils";
 import { IImport, IBookmark, ICompass, IFolder, IGear, IGlobe, ILock, INotes, IPeople, IPlusCircle, ISidebar, ITrash } from "./Icons";
-import { Avatar, Btn, Dialog, MockTag, useMenu, XBadge } from "./ui";
+import { Avatar, Btn, Dialog, useMenu, XBadge } from "./ui";
 import { ImportDialog } from "./Extras";
 
 export function Wordmark({ className }: { className?: string }) {
@@ -85,7 +85,6 @@ export function Sidebar({ onNavigate, onCollapse, onSettings }: Props) {
     <nav className="flex h-full w-full flex-col max-md:pb-[60px] bg-[#f3f2f1] text-[13px] md:w-[224px] md:shrink-0 md:border-r md:border-black/[0.08] dark:bg-[#262626] dark:md:border-black/60">
       <div className="flex h-[52px] shrink-0 items-center gap-2 px-4">
         <Wordmark className="text-[17px]" />
-        <MockTag />
         {onCollapse && (
           <button title="Hide sidebar" onClick={onCollapse} className="ml-auto hidden h-7 w-7 items-center justify-center rounded-md text-neutral-500 hover:bg-black/5 md:flex dark:hover:bg-white/10">
             <ISidebar size={17} />

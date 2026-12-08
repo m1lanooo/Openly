@@ -70,7 +70,6 @@ export function ShareDialog({ note, onClose }: { note: Note; onClose: () => void
       >
         <IX size={12} /> Post on X
       </a>
-      <p className="mt-2 text-center text-[11px] text-neutral-400">Mock: the openly.so link isn't live yet.</p>
     </Dialog>
   );
 }
