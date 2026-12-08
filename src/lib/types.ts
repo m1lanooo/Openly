@@ -57,6 +57,8 @@ export interface AppState {
   /** Set after the user has confirmed going public once. */
   confirmedPublic?: boolean;
   /** MOCK: weekly email digest of followed notebooks. */
+  /** When the user last opened Following (for the quiet "new" dot). */
+  seenFollowingAt?: number;
   digest?: { on: boolean; day: string; email: string };
 }
 

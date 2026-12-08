@@ -3,7 +3,8 @@ import { useRef, useState } from "react";
 import { useStore } from "@/lib/store";
 import { markdownToHtml, sanitizeHtml, splitPasted } from "@/lib/import";
 import { cx, notePreview, noteTitle } from "@/lib/utils";
-import { IFolder, IGlobe } from "./Icons";
+import { IFolder, IGlobe, ILock } from "./Icons";
+import type { Note } from "@/lib/types";
 import { useFeed } from "./Social";
 import { Avatar, Btn, Dialog, MockTag } from "./ui";
 
@@ -27,6 +28,44 @@ export function usePublicConfirm() {
     </Dialog>
   ) : null;
   return { ask, node };
+}
+
+/* ---------------- One-tap Private / Public switch ---------------- */
+
+export function VisibilityToggle({ note, size = "sm", onPublic }: { note: Note; size?: "sm" | "lg"; onPublic?: () => void }) {
+  const { a, toast } = useStore();
+  const confirm = usePublicConfirm();
+  const on = note.visibility === "public";
+  const flip = () =>
+    on
+      ? (a.setNoteVisibility(note.id, "private"), toast("Private: only you can see this note"))
+      : confirm.ask("this note", () => {
+          a.setNoteVisibility(note.id, "public");
+          toast("Public: anyone with the link can read it");
+          onPublic?.();
+        });
+  return (
+    <>
+      <button
+        role="switch"
+        aria-checked={on}
+        onClick={flip}
+        title={on ? "Public: anyone can read this note. Tap to make private." : "Private: only you can see this note. Tap to make public."}
+        className={cx(
+          "flex items-center gap-2 rounded-full border font-medium transition-colors",
+          size === "lg" ? "px-3.5 py-2 text-[14px]" : "px-2.5 py-1 text-[12.5px]",
+          on ? "border-accent/40 bg-accentsoft text-accentink" : "border-black/10 text-neutral-600 hover:bg-black/[0.04] dark:border-white/15 dark:text-neutral-300 dark:hover:bg-white/[0.06]"
+        )}
+      >
+        {on ? <IGlobe size={14} /> : <ILock size={14} />}
+        {on ? "Public" : "Private"}
+        <span className={cx("relative inline-block h-[16px] w-[28px] rounded-full transition-colors", on ? "bg-accentstrong" : "bg-black/20 dark:bg-white/25")}>
+          <span className={cx("absolute top-[2px] h-[12px] w-[12px] rounded-full bg-white shadow transition-all", on ? "left-[14px]" : "left-[2px]")} />
+        </span>
+      </button>
+      {confirm.node}
+    </>
+  );
 }
 
 /* ---------------- Import from Apple Notes / Markdown ---------------- */

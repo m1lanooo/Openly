@@ -36,7 +36,7 @@ npm run preview:build  # dist/openly-preview.html, one self-contained file
 ## Rules already modelled
 
 - New notes are private unless their folder is public.
-- A note is public only when the note **and** its folder are public.
+- A note is public when its own Private/Public switch says so. A folder's setting is the default for new notes, can switch all its notes at once, and decides whether the folder (and its name) is listed publicly. Making a folder private makes its notes private.
 - Followers get one update per note; edits within 30 minutes are grouped (`MEANINGFUL_GAP`).
 - Note links use stable ids: `openly.so/<handle>/<noteId>`.
 
@@ -48,3 +48,8 @@ npm run preview:build  # dist/openly-preview.html, one self-contained file
 - **Weekly email digest:** setting + email preview in Settings (mock, nothing is sent).
 - **Confirm before going public:** clear one-line confirmation for folders every time, and for notes the first time.
 - **Own identity:** teal accent (CSS variables `--accent*`), Inter, own SVG icons. No Apple assets.
+
+## Discovery (see others sooner)
+
+- Sidebar (and the notes list on phones / narrow windows): "Recently updated" from people you follow, plus "Notebooks to follow" until you follow 3 people.
+- Quiet dot on Following when something changed since you last opened it (`seenFollowingAt`). No counts.

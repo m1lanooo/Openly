@@ -92,14 +92,15 @@ await run("delete + undo", {}, async ({ p, W, state, check, shot }) => {
 
 await run("visibility rules + visitor", {}, async ({ p, W, state, check, shot }) => {
   await sample(p);
-  await p.click("text=Groceries"); await p.click('[title="Only you can see this note"]'); await p.click("text=Public (folder is private)"); await W();
+  await p.click("text=Groceries"); await p.click('[role=switch]'); await W();
   await p.click("role=dialog >> text=Make Public"); await W();
-  check(await p.isVisible("text=Public · folder private"), "public note in private folder labelled");
+  check((await p.getAttribute('[role=switch]', "aria-checked")) === "true", "one tap on the switch makes a note public");
+  await p.click("text=Openly launch plan"); await W();
   await p.click('[title=Settings]'); await p.click("text=Sign out"); await W();
   check(await p.isVisible("text=Continue with X"), "sign out returns to sign-in");
   await p.click("text=Explore notebooks first"); await W();
-  await p.fill('input[placeholder="Search people and public notes"]', "Groceries"); await W();
-  check(await p.isVisible("text=No public notes match"), "private-folder note not searchable");
+  await p.fill('input[placeholder="Search people and public notes"]', "launch plan"); await W();
+  check(await p.isVisible("text=No public notes match"), "private note not searchable");
   await p.fill('input[placeholder="Search people and public notes"]', ""); 
   await p.click("text=Sofia Marín >> nth=0"); await W();
   check(await p.isVisible("text=Product designer"), "visitor can open a notebook");
@@ -141,8 +142,10 @@ await run("search + explore + import", {}, async ({ p, W, state, check, shot }) 
   await p.click('[title="Import notes"]'); await p.fill("textarea", "Imported one\nbody\n\n===\n\n# Imported two\n- a"); await p.click("button:has-text('Import 2')"); await W();
   check(await p.isVisible("nav >> text=Imported"), "import creates folder");
   check(await p.isVisible("section >> text=Imported two"), "imported notes listed");
-  await p.click('[title=Share]').catch(() => {}); await W();
-  check(await p.isVisible("text=Private notes can't be shared"), "private note share blocked");
+  await p.click('[title=Share]'); await W();
+  check(await p.isVisible("text=This note is private. Make it public"), "share on a private note offers to make it public");
+  await p.click("role=dialog >> [role=switch]"); await p.click("role=dialog >> text=Make Public"); await W();
+  check(await p.isVisible("text=Copy link"), "after making public, share card and link appear");
 });
 
 await run("mobile", { vp: { width: 390, height: 844 }, dark: true, mobile: true }, async ({ p, W, state, check, shot }) => {
@@ -170,11 +173,39 @@ await run("mobile", { vp: { width: 390, height: 844 }, dark: true, mobile: true 
   await shot("m-read");
 });
 
+await run("narrow layout shows others", { vp: { width: 740, height: 900 } }, async ({ p, W, check, shot }) => {
+  await p.click("text=Continue with X"); await W(500);
+  await p.keyboard.type("test"); await W(500);
+  await p.click("button:has-text('Notes')"); await W();
+  check(await p.isVisible("text=Notebooks to follow"), "notes screen suggests notebooks at narrow width");
+  await p.getByRole("button", { name: "Follow", exact: true }).first().click(); await W();
+  check(await p.isVisible("text=Recently updated"), "notes screen shows recently updated at narrow width");
+  await shot("narrow-list");
+  await p.locator("section button:has-text('ago')").first().click(); await W();
+  check(await p.isVisible("text=Follow note"), "tapping an update opens it");
+});
+
 await run("dark desktop dialogs", { dark: true }, async ({ p, W, shot }) => {
   await sample(p);
   await p.click('[title=Share]'); await W(); await shot("d-share"); await p.keyboard.press("Escape");
   await p.click('[title=Settings]'); await W(); await shot("d-settings"); await p.keyboard.press("Escape");
   await p.click('[title="Import notes"]'); await W(); await shot("d-import");
+});
+
+await run("see others sooner", {}, async ({ p, W, check, shot }) => {
+  await p.click("text=Continue with X"); await W(500);
+  check(await p.isVisible("text=Notebooks to follow"), "new user sees notebooks to follow in sidebar");
+  await p.getByRole("button", { name: "Follow", exact: true }).first().click(); await W();
+  check(await p.isVisible("text=Recently updated"), "following someone fills Recently updated");
+  check(await p.isVisible("text=More to follow"), "keeps suggesting until a few follows");
+  check(await p.isVisible('[aria-label="New updates"]'), "quiet dot on Following");
+  await p.locator("nav button:has-text('ago')").first().click(); await W();
+  check(await p.isVisible("text=Follow note"), "recent item opens the note read-only in the author's notebook");
+  await p.click("nav >> text=See all"); await W();
+  await p.click("nav >> text=My Notes"); await W();
+  check(!(await p.isVisible('[aria-label="New updates"]')), "dot clears after opening Following");
+  await p.click("nav >> text=Following"); await W();
+  await shot("following-after-follow");
 });
 
 console.log(results.join("\n"));

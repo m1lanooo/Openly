@@ -1,11 +1,12 @@
 "use client";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@/lib/store";
 import type { Note } from "@/lib/types";
 import { blocks, cx, dateSection, hasImage, isNotePublic, listDate, notePreview, noteTitle } from "@/lib/utils";
-import { IChevronLeft, ICompose, IFolder, IGlobe, IList, IPin, ISearch, ITrash, IPhoto, ILock } from "./Icons";
+import { IShare, IChevronLeft, ICompose, IFolder, IGlobe, IList, IPin, ISearch, ITrash, IPhoto, ILock } from "./Icons";
 import { Avatar, useMenu, type MenuItem } from "./ui";
 import { usePublicConfirm } from "./Extras";
+import { ShareDialog } from "./Share";
 
 type Props = {
   title: string;
@@ -17,16 +18,36 @@ type Props = {
   showAuthor?: boolean;
   editable?: boolean;
   header?: ReactNode;
+  footer?: ReactNode;
   empty?: ReactNode;
   onBack?: () => void;
   backLabel?: string;
 };
 
-export function NoteList({ title, notes, selectedId, onSelect, onCompose, showFolder, showAuthor, editable, header, empty, onBack, backLabel = "Folders" }: Props) {
+export function NoteList({ title, notes, selectedId, onSelect, onCompose, showFolder, showAuthor, editable, header, footer, empty, onBack, backLabel = "Folders" }: Props) {
   const { s, a, toast } = useStore();
   const [q, setQ] = useState("");
+  const [sharing, setSharing] = useState<Note | null>(null);
   const menu = useMenu();
   const confirm = usePublicConfirm();
+  // Touch: long-press a note for its menu (iOS doesn't send contextmenu).
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
+  const longPress = (n: Note) =>
+    editable
+      ? {
+          onPointerDown: (e: React.PointerEvent) => {
+            if (e.pointerType !== "touch") return;
+            const { clientX, clientY } = e;
+            const p = { fired: false, timer: setTimeout(() => { p.fired = true; menu.open({ clientX, clientY }, noteMenu(n)); }, 500) };
+            press.current = p;
+          },
+          onPointerUp: () => press.current && clearTimeout(press.current.timer),
+          onPointerMove: () => press.current && clearTimeout(press.current.timer),
+          onClickCapture: (e: React.MouseEvent) => {
+            if (press.current?.fired) { e.stopPropagation(); e.preventDefault(); press.current = null; }
+          },
+        }
+      : {};
 
   const sorted = useMemo(() => {
     const k = s.sort;
@@ -60,6 +81,7 @@ export function NoteList({ title, notes, selectedId, onSelect, onCompose, showFo
       onClick: () =>
         n.visibility === "public" ? a.setNoteVisibility(n.id, "private") : confirm.ask("this note", () => a.setNoteVisibility(n.id, "public")),
     },
+    { label: "Share…", icon: <IShare size={14} />, onClick: () => setSharing(n) },
     "sep",
     { label: "Delete Note", icon: <ITrash size={14} />, danger: true, onClick: () => (a.deleteNote(n.id), toast(`Deleted “${noteTitle(n)}”`, { label: "Undo", run: () => a.restoreNote(n) })) },
   ];
@@ -132,6 +154,7 @@ export function NoteList({ title, notes, selectedId, onSelect, onCompose, showFo
                     <button
                       onClick={() => onSelect(n.id)}
                       onContextMenu={editable ? (e) => menu.open(e, noteMenu(n)) : undefined}
+                      {...longPress(n)}
                       className={cx(
                         "group relative block w-full rounded-md px-3 py-2 text-left",
                         sel ? "bg-accentsoft" : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
@@ -148,7 +171,7 @@ export function NoteList({ title, notes, selectedId, onSelect, onCompose, showFo
                       {(folder || author) && (
                         <div className="mt-0.5 flex items-center gap-1 text-[12px] text-neutral-400">
                           {author ? <Avatar user={author} size={14} /> : <IFolder size={13} />}
-                          <span className="truncate">{author ? `${author.name} · ${folder?.name ?? ""}` : folder!.name}</span>
+                          <span className="truncate">{author ? `${author.name}${folder?.visibility === "public" ? ` · ${folder.name}` : ""}` : folder!.name}</span>
                         </div>
                       )}
                       {hasImage(n) && (
@@ -164,9 +187,11 @@ export function NoteList({ title, notes, selectedId, onSelect, onCompose, showFo
             </ul>
           </div>
         ))}
+        {footer}
       </div>
       {menu.node}
       {confirm.node}
+      {sharing && <ShareDialog note={sharing} onClose={() => setSharing(null)} />}
     </section>
   );
 }

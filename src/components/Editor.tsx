@@ -14,7 +14,7 @@ import {
 } from "./Icons";
 import { Avatar, Dialog, Btn, FollowBtn, useMenu, XBadge } from "./ui";
 import { ShareDialog } from "./Share";
-import { usePublicConfirm } from "./Extras";
+import { VisibilityToggle } from "./Extras";
 
 const extensions = [
   StarterKit.configure({
@@ -115,7 +115,7 @@ function EditorInner({ note, editable, onBack, publicNow }: { note: Note; editab
                 {author.name}
               </button>
               <XBadge user={author} />
-              {folder && <span>in {folder.name}</span>}
+              {folder?.visibility === "public" && <span>in {folder.name}</span>}
             </div>
           )}
           {editable && s.onboarding && (
@@ -180,13 +180,13 @@ function ReadToolbar({ note }: { note: Note }) {
 }
 
 function ShareBtn({ note }: { note: Note }) {
-  const { s, toast } = useStore();
+  const { s, toast, me } = useStore();
   const [open, setOpen] = useState(false);
   return (
     <>
       <TB
         title="Share"
-        onClick={() => (isNotePublic(s, note) ? setOpen(true) : toast("Private notes can't be shared. Make it public first."))}
+        onClick={() => (isNotePublic(s, note) || note.ownerId === me?.id ? setOpen(true) : toast("This note isn't public."))}
       >
         <IShare />
       </TB>
@@ -198,7 +198,6 @@ function ShareBtn({ note }: { note: Note }) {
 function EditToolbar({ editor, note, publicNow, folderPublic }: { editor: TEditor; note: Note; publicNow: boolean; folderPublic: boolean }) {
   const { s, a, toast, go, me } = useStore();
   const menu = useMenu();
-  const confirm = usePublicConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const st = useEditorState({
@@ -267,39 +266,7 @@ function EditToolbar({ editor, note, publicNow, folderPublic }: { editor: TEdito
         />
       </div>
       <div className="ml-auto flex items-center gap-1">
-        <button
-          onClick={(e) =>
-            menu.openAt(e.currentTarget, [
-              {
-                label: "Private: only you",
-                icon: <ILock size={14} />,
-                checked: vis === "private",
-                onClick: () => {
-                  a.setNoteVisibility(note.id, "private");
-                  toast("Note is private");
-                },
-              },
-              {
-                label: folderPublic ? "Public: anyone with the link" : "Public (folder is private)",
-                icon: <IGlobe size={14} />,
-                checked: vis === "public",
-                onClick: () =>
-                  confirm.ask("this note", () => {
-                    a.setNoteVisibility(note.id, "public");
-                    toast(folderPublic ? "Note is public" : "Marked public. It stays hidden until its folder is public.");
-                  }),
-              },
-            ])
-          }
-          title={publicNow ? "Visible on your public notebook" : vis === "public" ? "Public, but its folder is private" : "Only you can see this note"}
-          className={cx(
-            "flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/10",
-            publicNow ? "text-[#0a8a4b] dark:text-[#3fcf87]" : "text-neutral-500"
-          )}
-        >
-          {publicNow ? <IGlobe size={14} /> : <ILock size={14} />}
-          <span className="hidden sm:inline">{publicNow ? "Public" : vis === "public" ? "Public · folder private" : "Private"}</span>
-        </button>
+        <VisibilityToggle note={note} />
         <ShareBtn note={note} />
         <TB
           title="More"
@@ -327,7 +294,6 @@ function EditToolbar({ editor, note, publicNow, folderPublic }: { editor: TEdito
         </TB>
       </div>
       {menu.node}
-      {confirm.node}
       {linkOpen && <LinkDialog editor={editor} onClose={() => setLinkOpen(false)} />}
     </>
   );

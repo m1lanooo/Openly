@@ -60,6 +60,9 @@ function useActions(set: React.Dispatch<React.SetStateAction<AppState>>, getMe: 
       setDigest(d: NonNullable<AppState["digest"]>) {
         set((s) => ({ ...s, digest: d }));
       },
+      markFollowingSeen() {
+        set((s) => ({ ...s, seenFollowingAt: Date.now() }));
+      },
       dismissHint() {
         set((s) => ({ ...s, onboarding: false }));
       },
