@@ -7,7 +7,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppState, Folder, Note, Route, ThemePref, Visibility } from "./types";
 import { MEANINGFUL_GAP, uid } from "./utils";
-import { supabase } from "./supabase";
+import { consumeLinkTokens, supabase } from "./supabase";
 import { hasChanges, loadMine, loadNotebook, loadNotes, loadPublic, pushChanges, snapshot, type Public, type Snapshot } from "./db";
 import { pathFor, routeFromUrl } from "./routes";
 
@@ -329,7 +329,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => boot(data.session?.user.id ?? null));
+    consumeLinkTokens()
+      .catch(() => {})
+      .then(() => supabase.auth.getSession())
+      .then(({ data }) => boot(data.session?.user.id ?? null));
     const { data } = supabase.auth.onAuthStateChange((_e, session) => {
       // Defer: supabase-js warns against awaiting other calls inside this callback.
       setTimeout(() => boot(session?.user.id ?? null), 0);

@@ -32,4 +32,4 @@ npm run typecheck
 
 ## Database changes
 
-Migrations live in `supabase/migrations` and are applied to the Supabase project `openly` (ref `lwpxfngosrqbnbhvajjl`).
+Migrations live in `supabase/migrations` and are applied to the Supabase project `openly` (ref `nmbmziufmifvbrsicqga`).

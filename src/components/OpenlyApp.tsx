@@ -9,7 +9,7 @@ import { NoteList } from "./NoteList";
 import { NewDot, Sidebar, Wordmark } from "./Sidebar";
 import { ExploreView, FollowingView, ProfileHeader, SidebarActivity, useHasNewInFollowing } from "./Social";
 import { Btn, Dialog, PUBLIC_HOST, Toasts } from "./ui";
-import { authProviders, DEV_LOGIN, supabase } from "@/lib/supabase";
+import { authProviders, DEV_LOGIN, devAuth, supabase } from "@/lib/supabase";
 import { DigestSettings } from "./Extras";
 
 export default function OpenlyApp() {
@@ -334,7 +334,7 @@ function SignIn() {
     e.preventDefault();
     if (!email.trim()) return;
     setBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${window.location.origin}/signin` } });
+    const { error } = await devAuth.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${window.location.origin}/signin` } });
     setBusy(false);
     if (error) toast(error.message);
     else setSent(true);
@@ -363,7 +363,7 @@ function SignIn() {
           <div className="mt-6 rounded-lg border border-dashed border-amber-500/60 p-3 text-left text-[12px] text-neutral-500">
             <div className="mb-1.5 font-semibold text-amber-700 dark:text-amber-300">Developer sign-in (temporary)</div>
             {sent ? (
-              <p>Check your inbox for a sign-in link. Open it in this browser.</p>
+              <p>Check your inbox for a sign-in link.</p>
             ) : (
               <form onSubmit={devSignIn} className="flex gap-1.5">
                 <input

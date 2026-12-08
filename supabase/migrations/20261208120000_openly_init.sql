@@ -1,3 +1,4 @@
+-- Openly database: full setup for the Supabase project "openly" (org Openly, eu-central-1, ref nmbmziufmifvbrsicqga).
 -- Openly core schema. Applied to the "openly" Supabase project (eu-central-1).
 -- Rule of thumb: everything is private unless the database says otherwise (RLS on every table).
 create extension if not exists citext with schema extensions;
@@ -70,23 +71,24 @@ create index notes_folder_idx on public.notes(folder_id);
 create index notes_public_recent_idx on public.notes(meaningful_at desc) where visibility = 'public';
 alter table public.notes enable row level security;
 
-create or replace function public.folder_is_public(fid uuid) returns boolean
-language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.folders f where f.id = fid and f.visibility = 'public');
-$$;
-create or replace function public.owns_folder(fid uuid) returns boolean
+create schema if not exists private;
+grant usage on schema private to anon, authenticated;
+
+create or replace function private.owns_folder(fid uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.folders f where f.id = fid and f.owner_id = (select auth.uid()));
 $$;
-revoke execute on function public.folder_is_public(uuid), public.owns_folder(uuid) from public;
-grant execute on function public.folder_is_public(uuid), public.owns_folder(uuid) to anon, authenticated;
+revoke execute on function private.owns_folder(uuid) from public;
+grant execute on function private.owns_folder(uuid) to anon, authenticated;
 
-create policy "notes visible to owner or when note and folder are public" on public.notes for select to anon, authenticated
-  using (owner_id = (select auth.uid()) or (visibility = 'public' and public.folder_is_public(folder_id)));
+-- A note is public when its own visibility is 'public'. Folder visibility only decides whether the
+-- folder (and its name) is listed, and is the default for new notes.
+create policy "notes visible to owner or when public" on public.notes for select to anon, authenticated
+  using (owner_id = (select auth.uid()) or visibility = 'public');
 create policy "insert own notes in own folders" on public.notes for insert to authenticated
-  with check (owner_id = (select auth.uid()) and public.owns_folder(folder_id));
+  with check (owner_id = (select auth.uid()) and private.owns_folder(folder_id));
 create policy "update own notes" on public.notes for update to authenticated
-  using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and public.owns_folder(folder_id));
+  using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()) and private.owns_folder(folder_id));
 create policy "delete own notes" on public.notes for delete to authenticated using (owner_id = (select auth.uid()));
 
 -- private version history (author only)
@@ -258,3 +260,11 @@ values ('note-images', 'note-images', true, 5242880, array['image/png','image/jp
 on conflict (id) do nothing;
 create policy "upload own images" on storage.objects for insert to authenticated
   with check (bucket_id = 'note-images' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create or replace function public.delete_my_account() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if (select auth.uid()) is null then raise exception 'Not signed in'; end if;
+  delete from auth.users where id = (select auth.uid());
+end $$;
+revoke execute on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
