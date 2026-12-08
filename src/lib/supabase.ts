@@ -1,9 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
-// Both values are public by design (they ship to every browser). Data is protected
-// by row-level security in the database, not by hiding these.
-export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://lwpxfngosrqbnbhvajjl.supabase.co";
-export const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_7Rh32z-HCEFmNWYRNtZ45g_B1cYt-Gs";
+import { SUPABASE_KEY, SUPABASE_URL } from "./supabase-config";
+export { SUPABASE_KEY, SUPABASE_URL };
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { flowType: "pkce", persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
